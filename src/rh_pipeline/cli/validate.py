@@ -64,6 +64,15 @@ def _run_memory_checks(repo_root: Path, memory_root: Path | None) -> tuple[Valid
     return (*concept_findings, *jargon_findings)
 
 
+def run_memory_checks(repo_root: Path, memory_root: Path | None) -> tuple[ValidationFinding, ...]:
+    """Public wrapper: validate the paired memory corpus (concepts plus Level-1 jargon).
+
+    Exposed so regression tests can assert the live corpus keeps zero findings
+    without shelling out to the ``rh-validate`` CLI.
+    """
+    return _run_memory_checks(repo_root, memory_root)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run deterministic repository and optional memory validation checks."""
     args = _build_parser().parse_args(argv)

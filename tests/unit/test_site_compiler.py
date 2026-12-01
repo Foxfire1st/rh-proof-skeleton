@@ -28,7 +28,6 @@ from rh_pipeline.site.renderers import (
     render_stage_minimap,
     render_verification_banner,
 )
-from rh_pipeline.validate.svg import SVG_ALLOWLIST
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMIT = "a" * 40
@@ -656,13 +655,6 @@ def test_landing_flagship_conditional_and_base_safe(tmp_path: Path) -> None:
         "<desc>Vertical pillar stack.</desc>"
         '<text font-size="12">pillars</text></svg>\n',
     )
-    for key in sorted(SVG_ALLOWLIST):
-        _write(
-            memory / "docs" / key,
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
-            "<title>Baseline</title><desc>Baseline.</desc>"
-            '<text font-size="6">x</text></svg>\n',
-        )
     compile_site(cfg)
     index_md = (out / "index.md").read_text(encoding="utf-8")
     assert (

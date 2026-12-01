@@ -1,4 +1,4 @@
-"""Unit tests for the XML-parsed SVG asset validator and its temporary allowlist."""
+"""Unit tests for the XML-parsed SVG asset validator, with no allowlist exemptions."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import pytest
 from rh_pipeline.validate.svg import (
     DEFAULT_FONT_SIZE,
     MINIMUM_FONT_SIZE,
-    SVG_ALLOWLIST,
     SvgParseError,
     extract_svg_title,
     parse_svg,
@@ -17,7 +16,14 @@ from rh_pipeline.validate.svg import (
 )
 
 SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
-LIVE_MARKER = "assets/proof-architecture-8-pillars.svg"
+FORMER_ALLOWLIST_KEYS = (
+    "assets/stage06-comparison-operator-volume.svg",
+    "assets/stage06-false-lifts-and-rank-one-blocks.svg",
+    "assets/stage06-three-exchanges-and-gluing.svg",
+    "assets/stage07-kummer-chart-defect-regimes.svg",
+    "assets/stage07-main-summand-twisting-pipeline.svg",
+    "assets/stage07-ribet-triangle-to-regular-family.svg",
+)
 
 
 def _document(body: str = "", *, title: str | None = "T", desc: str | None = "D") -> str:
@@ -153,45 +159,36 @@ def test_invalid_xml_is_a_parse_finding(tmp_path: Path) -> None:
     assert extract_svg_title("not xml") is None
 
 
-def test_allowlist_matches_exact_asset_key_not_basename(tmp_path: Path) -> None:
+def test_former_allowlist_keys_are_strictly_enforced(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
-    allowlisted = "assets/stage06-comparison-operator-volume.svg"
-    assert allowlisted in SVG_ALLOWLIST
     tiny = _document('<text font-size="6.2">dense</text>')
-    _write(docs, allowlisted, tiny)
+    for key in FORMER_ALLOWLIST_KEYS:
+        _write(docs, key, tiny)
+
+    findings = validate_svg_assets(docs)
+
+    assert [finding.path for finding in findings] == sorted(FORMER_ALLOWLIST_KEYS)
+    assert all(finding.rule == "svg-font-size" for finding in findings)
+
+
+def test_validator_exposes_no_allowlist_symbol() -> None:
+    import rh_pipeline.validate.svg as module
+
+    assert not hasattr(module, "SVG_ALLOWLIST")
+
+
+def test_nested_paths_are_checked_without_exemption(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    tiny = _document('<text font-size="6.2">dense</text>')
+    _write(docs, "assets/passing.svg", _document('<text font-size="12">readable</text>'))
     _write(docs, "assets/nested/stage06-comparison-operator-volume.svg", tiny)
 
     findings = validate_svg_assets(docs)
-    font_findings = [finding for finding in findings if finding.rule == "svg-font-size"]
 
-    assert [finding.path for finding in font_findings] == [
+    assert [finding.path for finding in findings] == [
         "assets/nested/stage06-comparison-operator-volume.svg"
     ]
-
-
-def test_allowlist_stale_when_entry_passes_or_goes_missing(tmp_path: Path) -> None:
-    docs = tmp_path / "docs"
-    passing = _document('<text font-size="12">readable</text>')
-    for key in sorted(SVG_ALLOWLIST):
-        _write(docs, key, passing)
-    _write(docs, LIVE_MARKER, passing)
-
-    findings = validate_svg_assets(docs)
-
-    stale = [finding for finding in findings if finding.rule == "svg-allowlist-stale"]
-    assert len(stale) == len(SVG_ALLOWLIST)
-    assert all("now meets" in finding.message for finding in stale)
-
-    first_key = sorted(SVG_ALLOWLIST)[0]
-    (docs / first_key).unlink()
-    findings = validate_svg_assets(docs)
-    missing = [
-        finding
-        for finding in findings
-        if finding.rule == "svg-allowlist-stale" and finding.path == first_key
-    ]
-    assert len(missing) == 1
-    assert "missing from docs/assets/" in missing[0].message
+    assert findings[0].rule == "svg-font-size"
 
 
 def test_style_element_applies_in_un_namespaced_svg(tmp_path: Path) -> None:
@@ -224,25 +221,13 @@ def test_compound_element_class_selector(tmp_path: Path) -> None:
     assert document.text_font_sizes == (("text", 7.0),)
 
 
-def test_live_corpus_without_allowlisted_files_reports_all_missing(tmp_path: Path) -> None:
-    docs = tmp_path / "docs"
-    passing = _document('<text font-size="12">ok</text>')
-    _write(docs, LIVE_MARKER, passing)
-
-    findings = validate_svg_assets(docs)
-
-    stale = [finding for finding in findings if finding.rule == "svg-allowlist-stale"]
-    assert len(stale) == len(SVG_ALLOWLIST)
-    assert all("missing from docs/assets/" in finding.message for finding in stale)
-
-
-def test_missing_allowlist_entries_are_ignored_without_live_corpus(tmp_path: Path) -> None:
+def test_missing_assets_and_empty_tree_yield_no_findings(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
     _write(docs, "assets/sample.svg", _document('<text font-size="12">ok</text>'))
     assert validate_svg_assets(docs) == ()
+    assert validate_svg_assets(tmp_path / "absent") == ()
 
 
 def test_floor_constant_matches_requirement() -> None:
     assert MINIMUM_FONT_SIZE == 10.5
     assert DEFAULT_FONT_SIZE == 16.0
-    assert len(SVG_ALLOWLIST) == 6

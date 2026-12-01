@@ -1,0 +1,40 @@
+{
+  "hook": {
+    "enabled": true,
+    "quiet": true
+  },
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "text-occlusion",
+        "value": "*",
+        "files": [
+          "**/stages/**/*.html",
+          "**/concepts/**/*.html"
+        ],
+        "createdAt": "2026-12-01T15:19:40.248Z",
+        "reason": "MathJax assistive MathML is intentionally visually hidden behind its rendered SVG; screen readers still consume it"
+      },
+      {
+        "rule": "line-length",
+        "value": "*",
+        "files": [
+          "**/concepts/gram-determinant.html"
+        ],
+        "createdAt": "2026-12-01T15:50:10.052Z",
+        "reason": "The two long lines are verbatim finite-field Lean source lines inside a horizontally scrollable code block; the prose measure is 64ch and wrapping quoted code would falsify it"
+      },
+      {
+        "rule": "line-length",
+        "value": "*",
+        "files": [
+          "**/concepts/schur-jet.html"
+        ],
+        "createdAt": "2026-12-01T15:50:10.062Z",
+        "reason": "The long line is a verbatim Lean source line inside a horizontally scrollable code block; the prose measure is 64ch and wrapping quoted code would falsify it"
+      }
+    ]
+  }
+}

@@ -33,9 +33,11 @@ from rh_pipeline.site.renderers import (
     render_concepts_index,
     render_landing_index,
     render_verification_banner,
+    resolve_visual_alt,
 )
 from rh_pipeline.validate.concepts import validate_concept_corpus
 from rh_pipeline.validate.jargon import validate_explainer_docs
+from rh_pipeline.validate.svg import extract_svg_title, validate_svg_assets
 
 __all__ = ["SiteBuildConfig", "SiteBuildError", "SiteBuildReport", "compile_site"]
 
@@ -254,6 +256,43 @@ def _extract_title(markdown: str, fallback: str) -> str:
     return fallback
 
 
+def _asset_titles(assets: Mapping[str, bytes]) -> dict[str, str]:
+    titles: dict[str, str] = {}
+    for rel, payload in sorted(assets.items()):
+        if not rel.endswith(".svg"):
+            continue
+        try:
+            title = extract_svg_title(payload.decode("utf-8"))
+        except UnicodeDecodeError:
+            continue
+        if title is not None:
+            titles[rel] = title
+    return titles
+
+
+def _concept_first_stage(
+    stage_pages: Mapping[tuple[str, str], str],
+    dag: DagGraph,
+    registry: Mapping[str, ConceptCard],
+) -> dict[str, str | None]:
+    first: dict[str, str | None] = {slug: None for slug in registry}
+    for stage in sorted(dag.stages, key=lambda item: (item.order, item.stage_id)):
+        for (stage_id, _stem), raw_md in sorted(stage_pages.items()):
+            if stage_id != stage.stage_id:
+                continue
+            _, refs = expand_concept_directives(raw_md, registry, base_url="/")
+            for slug in refs:
+                if first.get(slug) is None:
+                    first[slug] = stage.stage_id
+    return first
+
+
+def _concept_alts(
+    registry: Mapping[str, ConceptCard], asset_titles: Mapping[str, str]
+) -> dict[str, str]:
+    return {slug: resolve_visual_alt(card, asset_titles) for slug, card in registry.items()}
+
+
 def _build_render_context(
     dag: DagGraph,
     verification: VerificationStatus,
@@ -261,6 +300,9 @@ def _build_render_context(
     skeleton_lines: Mapping[str, tuple[str, ...]],
     stage_pages: Mapping[tuple[str, str], str],
     base_url: str,
+    asset_keys: frozenset[str],
+    asset_titles: Mapping[str, str],
+    concept_first_stage: Mapping[str, str | None],
 ) -> RenderContext:
     stage_stems: dict[str, set[str]] = {}
     node_page_stems: dict[str, tuple[str, str]] = {}
@@ -275,6 +317,9 @@ def _build_render_context(
         dag=dag,
         verification=verification,
         registry=registry,
+        asset_keys=asset_keys,
+        asset_titles=asset_titles,
+        concept_first_stage=concept_first_stage,
         nodes_by_id={node.id: node for node in dag.nodes},
         stages_by_id={stage.stage_id: stage for stage in dag.stages},
         decls_by_anchor=decls_by_anchor,
@@ -359,6 +404,7 @@ def _validate_corpus(repo_root: Path, docs_root: Path) -> dict[str, ConceptCard]
 def _compile_stage_pages(
     stage_pages: Mapping[tuple[str, str], str],
     asset_keys: AbstractSet[str],
+    concept_alts: Mapping[str, str],
     ctx: RenderContext,
     backlinks: Mapping[str, dict[str, Backlink]],
     out_docs_dir: Path,
@@ -367,7 +413,9 @@ def _compile_stage_pages(
     stage_titles: dict[tuple[str, str], str] = {}
     for (stage_id, stem), raw_md in sorted(stage_pages.items()):
         rel = f"stages/{stage_id}/{stem}.md"
-        expanded, refs = expand_concept_directives(raw_md, ctx.registry, base_url=ctx.base_url)
+        expanded, refs = expand_concept_directives(
+            raw_md, ctx.registry, base_url=ctx.base_url, concept_alts=concept_alts
+        )
         with_markers = expand_stage_markers(expanded, ctx)
         with_assets = _rewrite_assets(with_markers, asset_keys, base_url=ctx.base_url, rel_path=rel)
         rendered = inject_verification_banner(
@@ -388,6 +436,7 @@ def _compile_stage_pages(
 
 def _compile_concept_pages(
     asset_keys: AbstractSet[str],
+    concept_alts: Mapping[str, str],
     ctx: RenderContext,
     backlinks: Mapping[str, dict[str, Backlink]],
     out_docs_dir: Path,
@@ -395,7 +444,7 @@ def _compile_concept_pages(
     expanded_map: dict[str, tuple[str, tuple[str, ...]]] = {}
     for slug, card in sorted(ctx.registry.items()):
         expanded, refs = expand_concept_directives(
-            card.body_markdown, ctx.registry, base_url=ctx.base_url
+            card.body_markdown, ctx.registry, base_url=ctx.base_url, concept_alts=concept_alts
         )
         rewritten = _rewrite_assets(
             expanded, asset_keys, base_url=ctx.base_url, rel_path=f"concepts/{slug}.md"
@@ -424,13 +473,23 @@ def _compile_all_outputs(
     out_docs_dir: Path,
 ) -> list[tuple[Path, bytes]]:
     backlinks: dict[str, dict[str, Backlink]] = {slug: {} for slug in ctx.registry}
+    concept_alts = _concept_alts(ctx.registry, ctx.asset_titles)
     stage_out, stage_titles = _compile_stage_pages(
-        stage_pages, assets.keys(), ctx, backlinks, out_docs_dir
+        stage_pages, assets.keys(), concept_alts, ctx, backlinks, out_docs_dir
     )
-    concept_out = _compile_concept_pages(assets.keys(), ctx, backlinks, out_docs_dir)
+    concept_out = _compile_concept_pages(assets.keys(), concept_alts, ctx, backlinks, out_docs_dir)
+    index_pages = (
+        ("concepts/index.md", render_concepts_index(ctx)),
+        ("index.md", render_landing_index(stage_titles, ctx)),
+    )
     index_out = [
-        (out_docs_dir / "concepts" / "index.md", render_concepts_index(ctx).encode("utf-8")),
-        (out_docs_dir / "index.md", render_landing_index(stage_titles, ctx).encode("utf-8")),
+        (
+            out_docs_dir / rel,
+            _rewrite_assets(markdown, assets.keys(), base_url=ctx.base_url, rel_path=rel).encode(
+                "utf-8"
+            ),
+        )
+        for rel, markdown in index_pages
     ]
     asset_out = [
         pair
@@ -451,14 +510,29 @@ def compile_site(config: SiteBuildConfig) -> SiteBuildReport:
     registry = _validate_corpus(config.repo_root, docs_root)
     stage_pages = _load_stage_docs(docs_root)
     assets = _load_assets(docs_root)
+    if svg_findings := validate_svg_assets(docs_root):
+        summary = "; ".join(finding.format() for finding in svg_findings[:5])
+        raise SiteBuildError(f"SVG asset validation failed: {summary}")
     for card in registry.values():
         if card.visual_ref is not None and card.visual_ref not in assets:
             raise SiteBuildError(
                 f"Concept '{card.slug}' visual_ref '{card.visual_ref}' not found under docs/assets/"
             )
     skeleton_lines = _load_skeleton_lines(config.repo_root, dag)
-    ctx = _build_render_context(dag, verification, registry, skeleton_lines, stage_pages, base_url)
+    asset_titles = _asset_titles(assets)
     try:
+        concept_first_stage = _concept_first_stage(stage_pages, dag, registry)
+        ctx = _build_render_context(
+            dag,
+            verification,
+            registry,
+            skeleton_lines,
+            stage_pages,
+            base_url,
+            frozenset(assets),
+            asset_titles,
+            concept_first_stage,
+        )
         outputs = _compile_all_outputs(stage_pages, assets, ctx, config.out_docs_dir)
     except SiteDirectiveError as exc:
         raise SiteBuildError(str(exc)) from exc

@@ -20,6 +20,10 @@ site/docs/assets/
 site/docs/public/
 site/docs/index.md
 
+# Impeccable local hook state (shared config is committed)
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+
 # OS / Editors
 .DS_Store
 Thumbs.db

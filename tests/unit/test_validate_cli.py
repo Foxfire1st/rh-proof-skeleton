@@ -27,7 +27,12 @@ def _write_valid_concept(docs_root: Path) -> None:
     concepts_dir = docs_root / "concepts"
     concepts_dir.mkdir(parents=True, exist_ok=True)
     (docs_root / "assets").mkdir(parents=True, exist_ok=True)
-    (docs_root / "assets" / "strip.svg").write_text("<svg/>", encoding="utf-8")
+    (docs_root / "assets" / "strip.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        "<title>Critical strip</title><desc>Vertical band.</desc>"
+        '<text font-size="12">strip</text></svg>',
+        encoding="utf-8",
+    )
     (concepts_dir / "critical-strip.md").write_text(
         dedent(
             """\

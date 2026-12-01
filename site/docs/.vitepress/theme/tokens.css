@@ -122,8 +122,14 @@ summary:focus-visible,
 
 .vp-doc p,
 .vp-doc li {
-  max-width: 70ch;
+  max-width: 64ch;
   line-height: 1.72;
+}
+
+/* Source-list items interleave smaller inline code with prose, so 64ch of text
+   still renders beyond the ~80-character reading target; tighten only those items. */
+.vp-doc li:has(> div[class*='language-']) {
+  max-width: 50ch;
 }
 
 .vp-doc a {
@@ -179,14 +185,23 @@ mjx-container[display='true'] svg {
   height: auto;
 }
 
+/* MathJax mirrors every formula as clipped assistive MathML for screen readers.
+   That mirror inherits script-level sizes and authored math colors no sighted reader
+   ever sees; normalize the hidden copy so DOM legibility/contrast audits judge the
+   visible SVG. Text content and reading order are unchanged. */
+mjx-assistive-mml,
+mjx-assistive-mml * {
+  font-size: 16px !important;
+  color: var(--rh-text-primary) !important;
+}
+
 /* "Where this analogy breaks" editorial callout. */
 .rh-analogy-breaks {
-  max-width: 70ch;
+  max-width: 64ch;
   margin: 1.5rem 0;
   padding: 1rem 1.2rem;
   background-color: var(--rh-analogy-bg);
   border: 1px solid var(--rh-analogy-border);
-  border-left: 4px solid var(--rh-analogy-accent);
   border-radius: 6px;
   color: var(--rh-text-primary);
 }
@@ -209,7 +224,6 @@ mjx-container[display='true'] svg {
   padding: 1.25rem 1.35rem;
   background-color: var(--rh-bg-surface);
   border: 1px solid var(--rh-border);
-  border-top: 3px solid var(--rh-accent-strong);
   border-radius: 6px;
 }
 
@@ -238,7 +252,7 @@ mjx-container[display='true'] svg {
   padding-left: 0.85rem;
   border-left: 2px solid var(--rh-border-subtle);
   color: var(--rh-text-secondary);
-  max-width: 70ch;
+  max-width: 64ch;
   line-height: 1.65;
 }
 
@@ -297,7 +311,6 @@ mjx-container[display='true'] svg {
   padding: 0.9rem 1.05rem;
   background-color: var(--rh-bg-surface);
   border: 1px solid var(--rh-border);
-  border-left: 3px solid var(--rh-accent-link);
   border-radius: 6px;
   max-width: 100%;
 }
@@ -312,7 +325,6 @@ mjx-container[display='true'] svg {
   padding: 0.95rem 1.15rem;
   border-radius: 6px;
   border: 1px solid var(--rh-audit-border);
-  border-left-width: 4px;
   background-color: var(--rh-audit-bg);
   color: var(--rh-audit-text);
   font-size: 0.92rem;
@@ -429,7 +441,6 @@ mjx-container[display='true'] svg {
   padding: 0.1rem 0.38rem;
   background-color: var(--rh-reveal-bg);
   border: 1px solid var(--rh-reveal-border-soft);
-  border-left: 3px solid var(--rh-reveal-border);
   border-radius: 4px;
   color: var(--rh-text-primary);
   box-decoration-break: clone;
@@ -524,12 +535,11 @@ mjx-container[display='true'] svg {
   left: 0;
   z-index: 50;
   display: block;
-  width: 21rem;
-  max-width: min(22rem, calc(100vw - 2rem));
+  width: 22rem;
+  max-width: min(23rem, calc(100vw - 2rem));
   padding: 0.85rem 0.95rem;
   background-color: var(--rh-bg-surface);
   border: 1px solid var(--rh-border);
-  border-top: 3px solid var(--rh-accent-link);
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(22, 27, 34, 0.12);
   color: var(--rh-text-primary);
@@ -595,7 +605,7 @@ mjx-container[display='true'] svg {
 .rh-concept-hover__img {
   display: block;
   width: 100%;
-  max-height: 9rem;
+  max-height: 11rem;
   object-fit: contain;
   margin: 0.45rem 0 0.6rem;
   padding: 0.35rem;
@@ -755,6 +765,22 @@ mjx-container[display='true'] svg {
 
   .rh-page-glossary {
     padding: 1rem;
+  }
+
+  /* Diagrams keep their authored type size and scroll inside their own frame on
+     narrow screens instead of shrinking to an illegible thumbnail. */
+  .rh-concept-figure,
+  .vp-doc p:has(> img[src*='/assets/']) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .rh-concept-figure img,
+  .rh-stage-minimap svg,
+  .vp-doc p > img[src*='/assets/'] {
+    min-width: 52rem;
+    max-width: none;
+    height: auto;
   }
 }
 

@@ -27,6 +27,7 @@ __all__ = [
     "render_landing_index",
     "render_stage_minimap",
     "render_verification_banner",
+    "resolve_visual_alt",
 ]
 
 UPSTREAM_REPO_URL = "https://github.com/leanprover-community/riemann-hypothesis"
@@ -66,6 +67,9 @@ class RenderContext:
     dag: DagGraph
     verification: VerificationStatus
     registry: Mapping[str, ConceptCard]
+    asset_keys: frozenset[str]
+    asset_titles: Mapping[str, str]
+    concept_first_stage: Mapping[str, str | None]
     nodes_by_id: Mapping[str, DagNode]
     stages_by_id: Mapping[str, StageDefinition]
     decls_by_anchor: Mapping[tuple[str, str], DagDeclarationRef]
@@ -386,12 +390,24 @@ def _render_concept_anchors(card: ConceptCard, ctx: RenderContext) -> str:
     return "\n\n".join(blocks)
 
 
-def _render_concept_figure(card: ConceptCard) -> str:
+def resolve_visual_alt(card: ConceptCard, asset_titles: Mapping[str, str]) -> str:
+    """Return the card's explicit visual alt, its SVG `<title>`, or a minimal fallback."""
+    if card.visual_alt:
+        return card.visual_alt
+    if card.visual_ref is not None:
+        title = asset_titles.get(card.visual_ref, "").strip()
+        if title:
+            return title
+    return f"Diagram illustrating {card.term}"
+
+
+def _render_concept_figure(card: ConceptCard, ctx: RenderContext) -> str:
     if card.visual_ref is None:
         return ""
     src = _esc(f"/{card.visual_ref}")
-    alt = _esc(f"Diagram illustrating {card.term}")
-    cap = html.escape(f"Diagram illustrating {card.term}.")
+    alt_text = resolve_visual_alt(card, ctx.asset_titles)
+    alt = _esc(alt_text)
+    cap = html.escape(alt_text if alt_text.endswith(".") else f"{alt_text}.")
     return (
         '<figure class="rh-concept-figure">\n'
         f'  <img src="{src}" alt="{alt}" />\n'
@@ -458,7 +474,7 @@ def render_concept_page(
     if card.aliases:
         sections.append(f"*Also known as: {', '.join(card.aliases)}.*")
     sections.append(f"> {card.inline_glimpse}")
-    if figure := _render_concept_figure(card):
+    if figure := _render_concept_figure(card, ctx):
         sections.append(figure)
     if cleaned_body := _strip_leading_h1(expanded_body):
         sections.append(cleaned_body)
@@ -470,11 +486,35 @@ def render_concept_page(
     return "\n\n".join(sections) + "\n"
 
 
+def _ordered_stages(ctx: RenderContext) -> list[StageDefinition]:
+    return sorted(ctx.dag.stages, key=lambda stage: (stage.order, stage.stage_id))
+
+
+def _render_concept_group(title: str, cards: Sequence[ConceptCard]) -> str:
+    rows = [f"- [{card.term}](/concepts/{card.slug}) — {card.inline_glimpse}" for card in cards]
+    return f"## {title}\n\n" + "\n".join(rows)
+
+
 def render_concepts_index(ctx: RenderContext) -> str:
-    """Render the alphabetical Concept Index page (`concepts/index.md`)."""
-    cards = sorted(ctx.registry.values(), key=lambda c: (c.term.lower(), c.slug))
-    rows = [f"- [{c.term}](/concepts/{c.slug}) — {c.inline_glimpse}" for c in cards]
-    return "\n\n".join(["# Concept Index", ctx.banner_tag, "\n".join(rows)]) + "\n"
+    """Render `concepts/index.md` grouped by each card's deterministic first-use stage."""
+    by_stage: dict[str | None, list[ConceptCard]] = {}
+    for card in ctx.registry.values():
+        by_stage.setdefault(ctx.concept_first_stage.get(card.slug), []).append(card)
+    groups: list[str] = []
+    for stage in _ordered_stages(ctx):
+        cards = sorted(by_stage.pop(stage.stage_id, []), key=lambda c: (c.term.lower(), c.slug))
+        if cards:
+            groups.append(_render_concept_group(f"Stage {stage.order:02d} — {stage.title}", cards))
+    general = sorted(by_stage.pop(None, []), key=lambda c: (c.term.lower(), c.slug))
+    for stage_id in sorted(key for key in by_stage if key is not None):
+        general.extend(by_stage[stage_id])
+    if general:
+        groups.append(_render_concept_group("General", general))
+    summary = (
+        f"Browse all {len(ctx.registry)} canonical concepts, grouped by the stage where "
+        "each first appears. Concepts without a stage reference appear under General."
+    )
+    return "\n\n".join(["# Concept Index", ctx.banner_tag, summary, *groups]) + "\n"
 
 
 def _stage_page_sort_key(item: tuple[str, str]) -> tuple[int, str]:
@@ -526,17 +566,25 @@ def _render_proof_roadmap(stage_titles: Mapping[tuple[str, str], str], ctx: Rend
     return "## 8-Pillar Proof Roadmap\n\n" + "\n\n".join(entries)
 
 
+_FLAGSHIP_ASSET = "assets/proof-architecture-8-pillars.svg"
+_LANDING_START_HERE_COUNT = 6
+
+
+def _markdown_alt_text(text: str) -> str:
+    return " ".join(text.replace("[", "(").replace("]", ")").split())
+
+
+def _render_landing_flagship(ctx: RenderContext) -> str:
+    if _FLAGSHIP_ASSET not in ctx.asset_keys:
+        return ""
+    title = ctx.asset_titles.get(_FLAGSHIP_ASSET, "").strip() or "Eight-pillar proof architecture"
+    return f"![{_markdown_alt_text(title)}]({_FLAGSHIP_ASSET})\n\n*{title}*"
+
+
 def render_landing_index(stage_titles: Mapping[tuple[str, str], str], ctx: RenderContext) -> str:
-    """Render `index.md` with intro links, 8-pillar roadmap, mini-map, concepts, and provenance."""
+    """Render the decluttered `index.md`: intro, flagship, roadmap, dependency map, concepts."""
     has_journey = ("00_statement", "proof-journey") in stage_titles
-    excluded_landmarks = {("00_statement", "overview"), ("00_statement", "proof-journey")}
-    page_links = [
-        f"- [{stage_titles[k]}](/stages/{k[0]}/{k[1]})"
-        for k in sorted(stage_titles)
-        if k not in excluded_landmarks
-    ]
     cards = sorted(ctx.registry.values(), key=lambda c: (c.term.lower(), c.slug))
-    concept_links = [f"- [{c.term}](/concepts/{c.slug})" for c in cards]
     upstream_tree = f"{UPSTREAM_REPO_URL}/tree/{ctx.dag.upstream_commit}"
     intro = (
         "Start with the [Stage 00 Overview](/stages/00_statement/overview) for the statement and "
@@ -548,15 +596,21 @@ def render_landing_index(stage_titles: Mapping[tuple[str, str], str], ctx: Rende
             "(/stages/00_statement/proof-journey) for the complete 8-pillar architecture."
         )
     sections = ["# Riemann Hypothesis Formal Proof Skeleton", ctx.banner_tag, intro]
+    if flagship := _render_landing_flagship(ctx):
+        sections.append(flagship)
     if ctx.dag.stages:
         sections.append(_render_proof_roadmap(stage_titles, ctx))
-    if page_links:
-        sections.append("## Landmark Pages\n\n" + "\n".join(page_links))
     sections.append("## Stage 00 Dependency Map\n\n" + render_stage_minimap("00_statement", ctx))
-    sections.append(
-        f"## Concept Index\n\nBrowse all {len(cards)} canonical concepts in the "
-        f"[Concept Index](/concepts/).\n\n" + "\n".join(concept_links)
+    start_here = " · ".join(
+        f"[{card.term}](/concepts/{card.slug})" for card in cards[:_LANDING_START_HERE_COUNT]
     )
+    concept_summary = (
+        f"Browse all {len(cards)} canonical concepts in the [Concept Index](/concepts/), "
+        "grouped by the stage where each first appears."
+    )
+    if start_here:
+        concept_summary += f"\n\n**Start here:** {start_here}"
+    sections.append("## Concept Index\n\n" + concept_summary)
     sections.append(
         "## Upstream Provenance\n\n"
         f"- [Upstream repository at `{ctx.dag.upstream_commit[:12]}`]({upstream_tree})"

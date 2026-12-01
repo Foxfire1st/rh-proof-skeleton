@@ -28,6 +28,7 @@ from rh_pipeline.site.renderers import (
     render_stage_minimap,
     render_verification_banner,
 )
+from rh_pipeline.validate.svg import SVG_ALLOWLIST
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMIT = "a" * 40
@@ -170,6 +171,8 @@ def _make_fixture(
     _write(
         memory / "docs" / "assets" / "critical-strip.svg",
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+        "<title>Critical Strip and Symmetry Axis</title>"
+        "<desc>A narrow vertical strip between zero and one.</desc>"
         '<rect width="10" height="10"/></svg>\n',
     )
     _write(
@@ -595,14 +598,15 @@ def test_landing_index_with_proof_journey(tmp_path: Path) -> None:
     index_md = (out / "index.md").read_text(encoding="utf-8")
     intro, rest = index_md.split("## 8-Pillar Proof Roadmap", 1)
     assert journey_link in intro
-    roadmap, tail = rest.split("## Landmark Pages", 1)
-    landmarks = tail.split("## Stage 00 Dependency Map", 1)[0]
-    assert "/stages/00_statement/proof-journey" not in landmarks
-    assert "/stages/00_statement/overview" not in landmarks
-    assert "[Main Theorems](/stages/00_statement/main-theorems)" in landmarks
+    roadmap, tail = rest.split("## Stage 00 Dependency Map", 1)
+    assert "[Main Theorems](/stages/00_statement/main-theorems)" in roadmap
     assert journey_link in roadmap and "S1 text." in roadmap
     assert "Skeleton extracted — essay upcoming" in roadmap
-    assert "/stages/01_reduction/" not in index_md
+    assert "## Landmark Pages" not in index_md
+    concept_section = tail.split("## Concept Index", 1)[1]
+    assert "**Start here:**" in concept_section
+    assert "- [Critical Line](/concepts/critical-line)" not in concept_section
+    assert "](/stages/01_reduction/" not in index_md
 
 
 def test_compile_site_fails_closed_on_latex_and_collision_fixtures(tmp_path: Path) -> None:
@@ -639,6 +643,105 @@ def test_compile_site_fails_closed_on_latex_and_collision_fixtures(tmp_path: Pat
         assert not out.exists()
 
 
+def test_landing_flagship_conditional_and_base_safe(tmp_path: Path) -> None:
+    repo, memory, out = _make_fixture(tmp_path)
+    cfg = SiteBuildConfig(repo_root=repo, memory_root=memory, out_docs_dir=out)
+    compile_site(cfg)
+    assert "proof-architecture-8-pillars" not in (out / "index.md").read_text(encoding="utf-8")
+
+    _write(
+        memory / "docs" / "assets" / "proof-architecture-8-pillars.svg",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 400">'
+        "<title>Eight-Pillar Proof Architecture</title>"
+        "<desc>Vertical pillar stack.</desc>"
+        '<text font-size="12">pillars</text></svg>\n',
+    )
+    for key in sorted(SVG_ALLOWLIST):
+        _write(
+            memory / "docs" / key,
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+            "<title>Baseline</title><desc>Baseline.</desc>"
+            '<text font-size="6">x</text></svg>\n',
+        )
+    compile_site(cfg)
+    index_md = (out / "index.md").read_text(encoding="utf-8")
+    assert (
+        "![Eight-Pillar Proof Architecture](/assets/proof-architecture-8-pillars.svg)"
+    ) in index_md
+    assert "*Eight-Pillar Proof Architecture*" in index_md
+    assert "## Landmark Pages" not in index_md
+
+
+def test_concepts_index_groups_by_deterministic_first_stage(tmp_path: Path) -> None:
+    repo, memory, out = _make_fixture(tmp_path)
+    _add_roadmap_stages(repo)
+    _write(
+        memory / "docs" / "concepts" / "orphan-card.md",
+        "---\n"
+        "slug: orphan-card\n"
+        'term: "Orphan Term"\n'
+        'inline_glimpse: "A card no stage page references yet."\n'
+        'where_analogy_breaks: "The analogy has no stage context."\n'
+        "sources:\n"
+        '  - title: "Ref"\n'
+        '    citation: "Sec. 9"\n'
+        "    kind: book\n"
+        "---\n\n"
+        "Orphan body.\n",
+    )
+    compile_site(SiteBuildConfig(repo_root=repo, memory_root=memory, out_docs_dir=out))
+
+    index_md = (out / "concepts" / "index.md").read_text(encoding="utf-8")
+    stage00 = index_md.split("## Stage 00 — Statement and Entry Point", 1)[1]
+    stage00_body = stage00.split("\n## ", 1)[0]
+    general = index_md.split("## General", 1)[1]
+    assert "- [Critical Line](/concepts/critical-line)" in stage00_body
+    assert "- [Riemann Zeta Function](/concepts/riemann-zeta)" in stage00_body
+    assert "- [Orphan Term](/concepts/orphan-card)" in general
+    assert "## Stage 01" not in index_md
+    assert "Browse all 3 canonical concepts" in index_md
+
+
+def test_svg_titles_and_visual_alt_thread_into_figures_and_hovers(tmp_path: Path) -> None:
+    repo, memory, out = _make_fixture(tmp_path)
+    cfg = SiteBuildConfig(repo_root=repo, memory_root=memory, out_docs_dir=out)
+    compile_site(cfg)
+
+    overview = (out / "stages" / "00_statement" / "overview.md").read_text(encoding="utf-8")
+    assert 'visual-alt="Critical Strip and Symmetry Axis"' in overview
+    concept_md = (out / "concepts" / "critical-line.md").read_text(encoding="utf-8")
+    assert 'alt="Critical Strip and Symmetry Axis"' in concept_md
+    assert "Diagram illustrating Critical Line" not in concept_md
+
+    card = memory / "docs" / "concepts" / "critical-line.md"
+    card.write_text(
+        card.read_text(encoding="utf-8").replace(
+            "visual_ref: assets/critical-strip.svg\n",
+            "visual_ref: assets/critical-strip.svg\n"
+            'visual_alt: "A hand-drawn strip between zero and one"\n',
+        ),
+        encoding="utf-8",
+    )
+    compile_site(cfg)
+    concept_md = (out / "concepts" / "critical-line.md").read_text(encoding="utf-8")
+    assert 'alt="A hand-drawn strip between zero and one"' in concept_md
+    overview = (out / "stages" / "00_statement" / "overview.md").read_text(encoding="utf-8")
+    assert 'visual-alt="A hand-drawn strip between zero and one"' in overview
+
+
+def test_compile_site_fails_closed_on_sub_floor_svg(tmp_path: Path) -> None:
+    repo, memory, out = _make_fixture(tmp_path)
+    _write(
+        memory / "docs" / "assets" / "too-small.svg",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        "<title>Too Small</title><desc>Text below the floor.</desc>"
+        '<text font-size="8">tiny</text></svg>\n',
+    )
+    with pytest.raises(SiteBuildError, match="SVG asset validation failed"):
+        compile_site(SiteBuildConfig(repo_root=repo, memory_root=memory, out_docs_dir=out))
+    assert not out.exists()
+
+
 def _extract_svg_from_minimap(rendered: str) -> ET.Element:
     svg_start = rendered.index("<svg ")
     svg_end = rendered.index("</svg>") + len("</svg>")
@@ -655,6 +758,9 @@ def test_minimap_all_41_live_nodes_budget_tooltips_and_unique_ids() -> None:
         dag=dag,
         verification=ver,
         registry={},
+        asset_keys=frozenset(),
+        asset_titles={},
+        concept_first_stage={},
         nodes_by_id={node.id: node for node in dag.nodes},
         stages_by_id={stage.stage_id: stage for stage in dag.stages},
         decls_by_anchor={},
@@ -740,6 +846,9 @@ def test_minimap_xml_escaping_and_synthetic_single_stage() -> None:
         dag=dag,
         verification=ver,
         registry={},
+        asset_keys=frozenset(),
+        asset_titles={},
+        concept_first_stage={},
         nodes_by_id={node.id: node},
         stages_by_id={stage.stage_id: stage},
         decls_by_anchor={},

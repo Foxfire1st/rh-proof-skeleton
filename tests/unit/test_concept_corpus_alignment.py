@@ -69,6 +69,18 @@ def _write_minimal_card(
     return path
 
 
+def test_vitepress_config_uses_path_keyed_multi_sidebar() -> None:
+    config_text = VITEPRESS_CONFIG.read_text(encoding="utf-8")
+
+    assert "sidebar: {" in config_text
+    for key in ("'/stages/':", "'/concepts/':", "'/':"):
+        assert key in config_text
+    assert config_text.count("collapsed: true") == 16
+    slugs = _extract_sidebar_concept_slugs(config_text)
+    assert len(slugs) == len(set(slugs)), "concept sidebar links must be unique across sidebars"
+    assert "riemann-hypothesis" in slugs
+
+
 def test_vitepress_sidebar_concept_links_unique_and_include_new_cards() -> None:
     config_text = VITEPRESS_CONFIG.read_text(encoding="utf-8")
     slugs = _extract_sidebar_concept_slugs(config_text)

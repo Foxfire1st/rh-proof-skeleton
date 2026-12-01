@@ -44,6 +44,7 @@ class _ExpandState:
     base_url: str
     seen: set[str]
     ordered: list[str]
+    concept_alts: Mapping[str, str]
 
     def record(self, slug: str) -> ConceptCard:
         card = self.registry.get(slug)
@@ -78,7 +79,9 @@ def _render_concept_reveal(card: ConceptCard, inner_html: str, *, base_url: str)
     )
 
 
-def _render_concept_hover(card: ConceptCard, display: str, *, base_url: str) -> str:
+def _render_concept_hover(
+    card: ConceptCard, display: str, *, base_url: str, concept_alts: Mapping[str, str]
+) -> str:
     attrs = [
         f'slug="{_esc(card.slug)}"',
         f'term="{_esc(card.term)}"',
@@ -87,8 +90,9 @@ def _render_concept_hover(card: ConceptCard, display: str, *, base_url: str) -> 
         f'href="{_esc(f"{base_url}concepts/{card.slug}")}"',
     ]
     if card.visual_ref is not None:
+        alt = card.visual_alt or concept_alts.get(card.slug) or f"Diagram illustrating {card.term}"
         attrs.append(f'visual-src="{_esc(f"{base_url}{card.visual_ref}")}"')
-        attrs.append(f'visual-alt="{_esc(f"Diagram illustrating {card.term}")}"')
+        attrs.append(f'visual-alt="{_esc(alt)}"')
     return f"<ConceptHover {' '.join(attrs)} />"
 
 
@@ -116,7 +120,10 @@ def _expand_term_tag(normalized: str, start: int, close_start: int, state: _Expa
         raise SiteDirectiveError("Malformed term directive; expected '{{term:<slug>[|<display>]}}'")
     card = state.record(slug)
     return _render_concept_hover(
-        card, display_raw.strip() if sep else card.term, base_url=state.base_url
+        card,
+        display_raw.strip() if sep else card.term,
+        base_url=state.base_url,
+        concept_alts=state.concept_alts,
     )
 
 
@@ -147,12 +154,26 @@ def _expand_segment(normalized: str, code_masked: str, state: _ExpandState) -> s
 
 
 def expand_concept_directives(
-    markdown: str, registry: Mapping[str, ConceptCard], *, base_url: str
+    markdown: str,
+    registry: Mapping[str, ConceptCard],
+    *,
+    base_url: str,
+    concept_alts: Mapping[str, str] | None = None,
 ) -> tuple[str, tuple[str, ...]]:
-    """Expand `{{concept:...}}` and `{{term:...}}` directives outside code and math."""
+    """Expand `{{concept:...}}` and `{{term:...}}` directives outside code and math.
+
+    `concept_alts` maps a slug to a concrete visual description (typically the SVG
+    `<title>`) used for `<ConceptHover :visual-alt>` so popovers carry meaningful text.
+    """
     norm_base = normalize_base_url(base_url)
     normalized = markdown.replace("\r\n", "\n").replace("\r", "\n")
-    state = _ExpandState(registry=registry, base_url=norm_base, seen=set(), ordered=[])
+    state = _ExpandState(
+        registry=registry,
+        base_url=norm_base,
+        seen=set(),
+        ordered=[],
+        concept_alts=concept_alts or {},
+    )
     expanded = _expand_segment(normalized, mask_code_spans(normalized), state)
     return expanded, tuple(state.ordered)
 

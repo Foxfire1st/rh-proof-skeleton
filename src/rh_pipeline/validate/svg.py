@@ -12,7 +12,6 @@ from rh_pipeline.models.validation import ValidationFinding, sort_findings
 __all__ = [
     "DEFAULT_FONT_SIZE",
     "MINIMUM_FONT_SIZE",
-    "SVG_ALLOWLIST",
     "SvgDocument",
     "SvgParseError",
     "extract_svg_title",
@@ -24,24 +23,6 @@ MINIMUM_FONT_SIZE = 10.5
 
 # Browser default applied when no font-size is authored anywhere in the SVG cascade.
 DEFAULT_FONT_SIZE = 16.0
-
-# The flagship asset is present only in the full memory corpus; synthetic fixtures that
-# exercise the conditional landing embed carry it together with the allowlist baseline.
-_LIVE_CORPUS_MARKER = "assets/proof-architecture-8-pillars.svg"
-
-# Temporary baseline: dense Stage 06-07 figures still below the authored 10.5px floor.
-# Matched by exact `assets/<filename>.svg` key, never by basename. Remove each entry
-# when its figure is redrawn; a passing entry is a hard stale finding.
-SVG_ALLOWLIST: frozenset[str] = frozenset(
-    {
-        "assets/stage06-comparison-operator-volume.svg",
-        "assets/stage06-false-lifts-and-rank-one-blocks.svg",
-        "assets/stage06-three-exchanges-and-gluing.svg",
-        "assets/stage07-kummer-chart-defect-regimes.svg",
-        "assets/stage07-main-summand-twisting-pipeline.svg",
-        "assets/stage07-ribet-triangle-to-regular-family.svg",
-    }
-)
 
 _STYLE_BLOCK_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 _CSS_FONT_SIZE_RE = re.compile(r"font-size\s*:\s*([0-9]*\.?[0-9]+)\s*(?:px)?\b")
@@ -234,34 +215,14 @@ def _document_findings(rel_path: str, document: SvgDocument) -> list[ValidationF
     return findings
 
 
-def _stale_allowlist_findings(present: set[str]) -> list[ValidationFinding]:
-    findings: list[ValidationFinding] = []
-    # A synthetic fixture without the full corpus cannot judge entries it never carried;
-    # a live corpus carrying the flagship makes every missing allowlist key stale.
-    live_corpus = _LIVE_CORPUS_MARKER in present
-    if live_corpus:
-        for key in sorted(SVG_ALLOWLIST - present):
-            findings.append(
-                ValidationFinding(
-                    "svg-allowlist-stale",
-                    key,
-                    0,
-                    "allowlisted asset is missing from docs/assets/",
-                )
-            )
-    return findings
-
-
 def validate_svg_assets(docs_root: Path) -> tuple[ValidationFinding, ...]:
-    """Validate every `docs/assets/**/*.svg` file and enforce the temporary allowlist."""
+    """Validate every `docs/assets/**/*.svg` file with no exemptions."""
     assets_dir = docs_root / "assets"
     if not assets_dir.is_dir():
         return ()
     findings: list[ValidationFinding] = []
-    present: set[str] = set()
     for path in sorted(assets_dir.rglob("*.svg")):
         rel_path = path.relative_to(docs_root).as_posix()
-        present.add(rel_path)
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
@@ -278,18 +239,7 @@ def validate_svg_assets(docs_root: Path) -> tuple[ValidationFinding, ...]:
         minimum = document.minimum_font_size()
         if minimum is None:
             continue
-        if rel_path in SVG_ALLOWLIST:
-            if minimum >= MINIMUM_FONT_SIZE:
-                findings.append(
-                    ValidationFinding(
-                        "svg-allowlist-stale",
-                        rel_path,
-                        0,
-                        f"allowlisted asset now meets the {MINIMUM_FONT_SIZE:g}px floor; "
-                        "remove it from the temporary allowlist",
-                    )
-                )
-        elif minimum < MINIMUM_FONT_SIZE:
+        if minimum < MINIMUM_FONT_SIZE:
             findings.append(
                 ValidationFinding(
                     "svg-font-size",
@@ -299,5 +249,4 @@ def validate_svg_assets(docs_root: Path) -> tuple[ValidationFinding, ...]:
                     f"{MINIMUM_FONT_SIZE:g}px",
                 )
             )
-    findings.extend(_stale_allowlist_findings(present))
     return sort_findings(findings)

@@ -29,20 +29,11 @@ DEFAULT_FONT_SIZE = 16.0
 # exercise the conditional landing embed carry it together with the allowlist baseline.
 _LIVE_CORPUS_MARKER = "assets/proof-architecture-8-pillars.svg"
 
-# Temporary baseline: dense Stage 03-05 and Stage 06-07 figures still below the authored
-# 10.5px floor. Matched by exact `assets/<filename>.svg` key, never by basename. Remove each
-# entry when its figure is redrawn; a passing entry is a hard stale finding.
+# Temporary baseline: dense Stage 06-07 figures still below the authored 10.5px floor.
+# Matched by exact `assets/<filename>.svg` key, never by basename. Remove each entry
+# when its figure is redrawn; a passing entry is a hard stale finding.
 SVG_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "assets/stage03-four-case-divisibility-and-hecke-colength.svg",
-        "assets/stage03-seesaw-double-chain.svg",
-        "assets/stage03-size-level-cancellation.svg",
-        "assets/stage04-second-moment-spreading-funnel.svg",
-        "assets/stage04-sieve-vs-link-lattice-split.svg",
-        "assets/stage04-unfolding-block-anatomy.svg",
-        "assets/stage05-exchange-and-one-square.svg",
-        "assets/stage05-theorem-c-blueprint.svg",
-        "assets/stage05-triangle-and-two-grid-turns.svg",
         "assets/stage06-comparison-operator-volume.svg",
         "assets/stage06-false-lifts-and-rank-one-blocks.svg",
         "assets/stage06-three-exchanges-and-gluing.svg",

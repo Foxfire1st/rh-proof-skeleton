@@ -155,17 +155,17 @@ def test_invalid_xml_is_a_parse_finding(tmp_path: Path) -> None:
 
 def test_allowlist_matches_exact_asset_key_not_basename(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
-    allowlisted = "assets/stage03-seesaw-double-chain.svg"
+    allowlisted = "assets/stage06-comparison-operator-volume.svg"
     assert allowlisted in SVG_ALLOWLIST
     tiny = _document('<text font-size="6.2">dense</text>')
     _write(docs, allowlisted, tiny)
-    _write(docs, "assets/nested/stage03-seesaw-double-chain.svg", tiny)
+    _write(docs, "assets/nested/stage06-comparison-operator-volume.svg", tiny)
 
     findings = validate_svg_assets(docs)
     font_findings = [finding for finding in findings if finding.rule == "svg-font-size"]
 
     assert [finding.path for finding in font_findings] == [
-        "assets/nested/stage03-seesaw-double-chain.svg"
+        "assets/nested/stage06-comparison-operator-volume.svg"
     ]
 
 
@@ -245,4 +245,4 @@ def test_missing_allowlist_entries_are_ignored_without_live_corpus(tmp_path: Pat
 def test_floor_constant_matches_requirement() -> None:
     assert MINIMUM_FONT_SIZE == 10.5
     assert DEFAULT_FONT_SIZE == 16.0
-    assert len(SVG_ALLOWLIST) == 15
+    assert len(SVG_ALLOWLIST) == 6

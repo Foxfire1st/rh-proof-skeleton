@@ -237,6 +237,10 @@ export default defineConfig({
           { text: 'Critical Strip', link: '/concepts/critical-strip' },
           { text: 'Critical Line', link: '/concepts/critical-line' },
           {
+            text: 'Riemann Hypothesis',
+            link: '/concepts/riemann-hypothesis',
+          },
+          {
             text: 'Dirichlet Character',
             link: '/concepts/dirichlet-character',
           },
@@ -278,6 +282,7 @@ export default defineConfig({
             link: '/concepts/theta-correspondence',
           },
           { text: 'Seesaw Duality', link: '/concepts/seesaw-duality' },
+          { text: 'Poincaré Map', link: '/concepts/poincare-map' },
           { text: 'Weyl Gauge', link: '/concepts/weyl-gauge' },
           { text: 'Hecke Operator', link: '/concepts/hecke-operator' },
           {

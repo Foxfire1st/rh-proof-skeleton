@@ -10,6 +10,7 @@ from rh_pipeline.models.validation import ValidationFinding, sort_findings
 from rh_pipeline.validate.concepts import validate_concept_corpus
 from rh_pipeline.validate.jargon import validate_explainer_docs
 from rh_pipeline.validate.schemas import validate_repo_artifacts
+from rh_pipeline.validate.svg import validate_svg_assets
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -50,18 +51,19 @@ def _run_memory_checks(repo_root: Path, memory_root: Path | None) -> tuple[Valid
             ),
         )
     docs_root = memory_root / "docs"
+    svg_findings = validate_svg_assets(docs_root)
     concepts_dir = docs_root / "concepts"
     has_cards = concepts_dir.is_dir() and any(path.is_file() for path in concepts_dir.glob("*.md"))
     if not has_cards:
         print(f"INFO: no concept cards found under {concepts_dir} (concept corpus checks skipped)")
-        return validate_explainer_docs(docs_root, registry={})
+        return (*svg_findings, *validate_explainer_docs(docs_root, registry={}))
     registry, concept_findings = validate_concept_corpus(
         docs_root, skeleton_root=repo_root / "skeleton"
     )
     if any(f.rule == "concept-term-collision" for f in concept_findings):
-        return concept_findings
+        return (*concept_findings, *svg_findings)
     jargon_findings = validate_explainer_docs(docs_root, registry=registry)
-    return (*concept_findings, *jargon_findings)
+    return (*concept_findings, *jargon_findings, *svg_findings)
 
 
 def run_memory_checks(repo_root: Path, memory_root: Path | None) -> tuple[ValidationFinding, ...]:

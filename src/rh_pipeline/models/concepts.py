@@ -27,7 +27,7 @@ _REQUIRED_KEYS: frozenset[str] = frozenset(
     {"slug", "term", "inline_glimpse", "where_analogy_breaks"}
 )
 _OPTIONAL_KEYS: frozenset[str] = frozenset(
-    {"aliases", "visual_ref", "sources", "lean_anchors", "child_concepts"}
+    {"aliases", "visual_ref", "visual_alt", "sources", "lean_anchors", "child_concepts"}
 )
 _ALLOWED_KEYS: frozenset[str] = _REQUIRED_KEYS | _OPTIONAL_KEYS
 _SOURCE_KEYS: frozenset[str] = frozenset({"title", "citation", "kind"})
@@ -105,6 +105,7 @@ class ConceptCard:
     lean_anchors: tuple[str, ...]
     child_concepts: tuple[str, ...]
     body_markdown: str
+    visual_alt: str | None = None
 
     def __post_init__(self) -> None:
         _require_text(self.slug, "slug")
@@ -115,6 +116,8 @@ class ConceptCard:
         _require_text(self.where_analogy_breaks, "where_analogy_breaks")
         if self.visual_ref is not None and not _is_safe_docs_rel_path(self.visual_ref):
             raise ValueError(f"invalid visual_ref path: {self.visual_ref!r}")
+        if self.visual_alt is not None:
+            _require_text(self.visual_alt, "visual_alt")
 
 
 def _split_frontmatter(text: str) -> tuple[list[str], str, int] | None:
@@ -217,6 +220,24 @@ def _parse_slug(
         findings.append(ValidationFinding("concept-slug", rel_path, line, msg))
         return None
     return slug
+
+
+def _parse_optional_str(
+    data: Mapping[str, object],
+    key: str,
+    key_lines: Mapping[str, int],
+    *,
+    rel_path: str,
+    findings: list[ValidationFinding],
+) -> str | None:
+    if key not in data or data[key] is None:
+        return None
+    val = data[key]
+    if isinstance(val, str) and val.strip():
+        return val
+    msg = f"'{key}' must be a non-empty string"
+    findings.append(ValidationFinding("concept-frontmatter", rel_path, key_lines.get(key, 1), msg))
+    return None
 
 
 def _parse_str_list(
@@ -365,6 +386,9 @@ def parse_concept_card(
     )
     aliases = _parse_str_list(data, "aliases", key_lines, rel_path=rel_path, findings=findings)
     visual_ref = _parse_visual_ref(data, key_lines, rel_path=rel_path, findings=findings)
+    visual_alt = _parse_optional_str(
+        data, "visual_alt", key_lines, rel_path=rel_path, findings=findings
+    )
     sources = _parse_sources(data, key_lines, rel_path=rel_path, findings=findings)
     anchors = _parse_str_list(data, "lean_anchors", key_lines, rel_path=rel_path, findings=findings)
     children = _parse_str_list(
@@ -385,5 +409,6 @@ def parse_concept_card(
         lean_anchors=anchors,
         child_concepts=children,
         body_markdown=body_markdown,
+        visual_alt=visual_alt,
     )
     return card, (), body_line_offset
